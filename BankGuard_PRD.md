@@ -74,7 +74,7 @@ The multi-agent system is the core of the project. It takes about 30% of the eff
 
 About 30% of the effort. This is the main evidence for data scientist and ML engineer roles.
 
-**Dataset:** IBM Transactions for Anti Money Laundering, HI-Small variant. Synthetic data published with the NeurIPS 2023 paper "Realistic Synthetic Financial Transactions for Anti-Money Laundering Models" (Altman et al.). Licence: Community Data License Agreement, exact version to be noted in the README. Three files are used: transactions, accounts, and laundering patterns.
+**Dataset:** IBM Transactions for Anti Money Laundering, HI-Small variant. Synthetic data published with the NeurIPS 2023 paper "Realistic Synthetic Financial Transactions for Anti-Money Laundering Models" (Altman et al.). Licence: Community Data License Agreement, Sharing, version 1.0 (CDLA-Sharing-1.0). The demo bundle holds a subset of the data, so it is shared under the same licence with its notice. Three files are used: transactions, accounts, and laundering patterns.
 
 **Why this dataset:** it has sender and receiver accounts, a laundering label, and named laundering typologies, so the model, the agent tools, and the evaluation set all describe the same problem. PaySim was rejected as too easy. IEEE-CIS was rejected as the primary because it has no counterparties for the agents to investigate.
 
@@ -249,15 +249,15 @@ Nothing runs on AWS when the project is idle.
 
 | Part | Choice |
 |---|---|
-| Front end | Static React build on free static hosting |
-| API and model | One Docker container with FastAPI and the sequence transformer (three seeds, CPU-only torch), on a free or scale to zero host. The same image runs on local Kubernetes (kind) and, on demand, on EKS |
+| Front end | Static React build on GitHub Pages, deployed by GitHub Actions. It loads at once even while the API is waking |
+| API and model | One Docker container with FastAPI and the sequence transformer (three seeds, CPU-only torch), on Google Cloud Run: scales to zero, 1 vCPU and 1 GiB, at most one instance, inside the free tier, with a budget alert on the billing account. The same image runs on local Kubernetes (kind) and, on demand, on EKS |
 | Data | A small sample of transactions and accounts bundled with the service |
 | Interaction | Visitors pick real test transfers, which carry true labels, or edit one in the what-if mode. Free-form transactions typed from scratch are not offered, because the model's signal is in account history and a made-up transfer has none and no true label. A scenario builder (laundering patterns such as a fan-out built from new accounts) is added only if a feasibility test first shows the model reacts sensibly to hand-built patterns; if not, that result goes in the model card (decided 22 Nov 2026) |
 | Replay mode (default) | Visitors step through investigations recorded once. Scores and the dashboard are live, agent reasoning is played back. Cost per visit is zero |
 | Live mode (limited) | Fresh agent runs against Bedrock, with a small daily cap so cost has a hard ceiling |
-| Delivery | GitHub Actions runs tests, builds the image, and deploys on each push to main |
+| Delivery | On each push to main, GitHub Actions runs the tests, builds the image, pushes it to Google Artifact Registry and deploys it to Cloud Run, and publishes the page to GitHub Pages |
 
-The host is chosen when the first end to end version is built, after checking current free tiers. The first public version has no agents: it scores a chosen transaction and shows the main reasons.
+The host was chosen on 27 Nov 2026 after checking current free tiers and measuring the image (about 380 MiB of memory in use after serving requests). Hugging Face Spaces now needs a paid plan for Docker Spaces, and the Render and Koyeb free tiers give 512 MB but only a tenth of a CPU, which makes the transformer slow to start and to score. Cloud Run gives a full vCPU and only bills request time, so a demo stays inside its free tier; it needs a billing account, guarded by the one-instance cap and the budget alert. The first public version has no agents: it scores a chosen transaction and shows the main reasons.
 
 ## 10. Constraints
 
@@ -300,8 +300,8 @@ Revised on 16 Nov 2026, status updated 21 Nov 2026. A first end to end version (
 | 2 | Packaging: notebook code moved into `src/bankguard/`, with tests and MLflow tracking | Done. Data, features, evaluate, model, train and text modules, pytest suite, ruff, MLflow. Installable from GitHub, which the Kaggle notebooks use |
 | 3 | Continuous integration: GitHub Actions runs the tests on every push | Done. Lint (ruff) then pytest on every push to main and on pull requests |
 | 4 | Alternative models in their own notebooks, model selection, one final test set score, `docs/MODELLING.md` | In progress. DistilBERT, ModernBERT (2 and 4 epochs), TabPFN-3.5-Fast and the sequence model (main run) done. Qwen3-0.6B LoRA and the sequence model's time shift check done; TabPFN-2 moved to stretch goals. Combination test done (it scored below the sequence model), the sequence model chosen, and its test score measured, with LightGBM and DistilBERT for reference. Test scores for the Kaggle models and `docs/MODELLING.md` remain |
-| 5 | First end to end version: saved model behind a FastAPI service, a React page, a container. The page lists demo transactions with filters, shows a chosen transaction's score and the past transfers behind it, has a what-if mode (change a real transfer's amount, or remove past transfers from its history, and score it again; time edits are left out because moving a transfer changes its history and trailing counts, which the bundle cannot recompute honestly), and has a model card (metrics and known blind spots) | In progress. Model packaged and checked against the evaluation; FastAPI service under way |
-| 6 | Continuous deployment: GitHub Actions builds and deploys the container. First live link | Not started |
+| 5 | First end to end version: saved model behind a FastAPI service, a React page, a container. The page lists demo transactions with filters, shows a chosen transaction's score and the past transfers behind it, has a what-if mode (change a real transfer's amount, or remove past transfers from its history, and score it again; time edits are left out because moving a transfer changes its history and trailing counts, which the bundle cannot recompute honestly), and has a model card (metrics and known blind spots) | Done. The served model reproduces the evaluated scores, in the container too; the API and page are tested |
+| 6 | Continuous deployment: GitHub Actions builds and deploys the container. First live link | In progress. Host chosen: Cloud Run for the API, GitHub Pages for the page |
 | 7 | Multi-agent system: LangGraph graph, tools, two agents, loop, human interrupt | Not started |
 | 8 | Agent evaluation harness and labelled case set, with a subset in CI, `docs/AGENT_EVAL.md` | Not started |
 | 9 | Polish: replay mode, dashboard, scenario builder if its feasibility test passes, drift check, README, demo video, v3 architecture diagram, AWS resources torn down | Not started |
@@ -356,9 +356,8 @@ Not in scope now. Listed so the Phase 1 boundaries read as deliberate.
 
 1. The remaining time budget, now that the modelling track has run longer than planned.
 2. Whether the targeted hub sender experiment is still planned, and where it lives.
-3. The host for the public demo, to be chosen at step 5 after checking current free tiers.
-4. The daily cap on live agent runs in the public demo.
-5. Whether SageMaker Serverless Inference should be switched on for the demo recording, to show SageMaker serving as well as training.
+3. The daily cap on live agent runs in the public demo.
+4. Whether SageMaker Serverless Inference should be switched on for the demo recording, to show SageMaker serving as well as training.
 
 ## 16. Possible commercial path
 
