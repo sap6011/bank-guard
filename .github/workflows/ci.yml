@@ -1,4 +1,4 @@
-name: CI
+name: CI/CD
 
 on:
   push:
@@ -28,3 +28,65 @@ jobs:
 
       - name: Run tests
         run: uv run --no-sync pytest -v
+
+  deploy:
+    # Only after the tests pass, and only for pushes to main, never for pull requests.
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # lets the job ask GitHub for the OIDC token that federation exchanges
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    env:
+      CLOUDSDK_CORE_PROJECT: bankguard-sap6011
+      REGION: us-central1
+      SERVICE: bankguard-api
+      IMAGE: us-central1-docker.pkg.dev/bankguard-sap6011/bankguard/api:${{ github.sha }}
+      MODEL_RELEASE: model-v1
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download and verify the model files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$MODEL_RELEASE" --dir release --pattern "*.pt" --pattern "*.json" --pattern "*.npz"
+          (cd release && sha256sum -c "../deploy/$MODEL_RELEASE.sha256")
+          mkdir -p models/sequence models/demo
+          mv release/*.pt release/preprocessing.json models/sequence/
+          mv release/bundle.npz models/demo/
+
+      - name: Sign in to Google Cloud (Workload Identity Federation, no keys)
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: projects/1037810392169/locations/global/workloadIdentityPools/github/providers/bank-guard
+          service_account: github-deployer@bankguard-sap6011.iam.gserviceaccount.com
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Build and push the image
+        run: |
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+
+      - name: Deploy to Cloud Run
+        run: |
+          gcloud run deploy "$SERVICE" \
+            --image="$IMAGE" \
+            --region="$REGION" \
+            --service-account="bankguard-runtime@$CLOUDSDK_CORE_PROJECT.iam.gserviceaccount.com" \
+            --cpu=1 --memory=1Gi \
+            --min-instances=0 --max-instances=1 \
+            --cpu-boost --timeout=60 \
+            --quiet
+
+      - name: Check the live service
+        run: |
+          url=$(gcloud run services describe "$SERVICE" --region="$REGION" --format="value(status.url)")
+          curl --fail --silent --show-error --retry 5 --retry-delay 10 --retry-all-errors --max-time 90 "$url/health"
