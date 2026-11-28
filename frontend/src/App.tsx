@@ -20,6 +20,12 @@ export default function App() {
       <header>
         <h1>BankGuard</h1>
         <p>Money laundering scores for synthetic bank transfers, with the past transfers behind each score.</p>
+        {!card && !error && (
+          <p className="muted">
+            Starting the model service. After a quiet spell the first load can take up to about 30 seconds; after
+            that, requests take under a second.
+          </p>
+        )}
         {card && (
           <p className="muted">
             {card.model}. Test PR-AUC {card.test.pr_auc.toFixed(3)} on {card.test_transfers.toLocaleString()}{' '}
