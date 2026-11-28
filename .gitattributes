@@ -1,0 +1,4 @@
+# Files read by Linux tools in CI must keep Unix line endings on every platform.
+*.sha256 text eol=lf
+*.sh text eol=lf
+Dockerfile text eol=lf
