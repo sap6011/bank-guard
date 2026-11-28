@@ -84,9 +84,63 @@ jobs:
             --cpu=1 --memory=1Gi \
             --min-instances=0 --max-instances=1 \
             --cpu-boost --timeout=60 \
+            --set-env-vars=BANKGUARD_CORS_ORIGINS=https://sap6011.github.io \
             --quiet
 
       - name: Check the live service
         run: |
           url=$(gcloud run services describe "$SERVICE" --region="$REGION" --format="value(status.url)")
           curl --fail --silent --show-error --retry 5 --retry-delay 10 --retry-all-errors --max-time 90 "$url/health"
+
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      VITE_API_URL: https://bankguard-api-1037810392169.us-central1.run.app
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build for GitHub Pages
+        run: npm run build -- --base=/bank-guard/
+
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: frontend/dist
+
+  pages:
+    # Publish the page only after the API it calls has been deployed.
+    needs: [frontend, deploy]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Publish to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

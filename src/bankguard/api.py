@@ -14,6 +14,7 @@ from typing import Annotated, Literal
 
 import numpy as np
 from fastapi import Body, FastAPI, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from bankguard.serving import DemoScorer
@@ -21,6 +22,9 @@ from bankguard.serving import DemoScorer
 ROOT = Path(__file__).resolve().parents[2]
 MODEL_DIR = Path(os.environ.get("BANKGUARD_MODEL_DIR", ROOT / "models" / "sequence"))
 BUNDLE = Path(os.environ.get("BANKGUARD_BUNDLE", ROOT / "models" / "demo" / "bundle.npz"))
+# Browser origins allowed to call the API, e.g. the GitHub Pages site. Empty in development,
+# where the Vite proxy makes every call same-origin.
+CORS_ORIGINS = [o for o in os.environ.get("BANKGUARD_CORS_ORIGINS", "").split(",") if o]
 
 # Short codes for the laundering groups and sample reasons stored in the bundle.
 GROUPS = {
@@ -201,6 +205,12 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=CORS_ORIGINS,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
 
 def find(request: Request, tx_id: int) -> DemoScorer:
     """The scorer, after checking that the demo transfer exists."""
