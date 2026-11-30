@@ -166,7 +166,7 @@ This is a shift in the data at the end of the simulation, not a failure to gener
 
 1. Install the project with `uv sync`. Python 3.13 is pinned in `.python-version`.
 2. Download the IBM Transactions for Anti Money Laundering dataset from Kaggle (`ealtman2019/ibm-transactions-for-anti-money-laundering-aml`) and place `HI-Small_Trans.csv`, `HI-Small_accounts.csv` and `HI-Small_Patterns.txt` in `data/`.
-3. Run the notebooks in order: `01_eda`, `02_baselines`, `03a_bert_finetune`, `04a_tabpfn`, `05a_qwen_lora`, `06a_sequence_model`, then `model_comparison`. Notebooks ending in `_kaggle` record the exact runs on Kaggle GPUs and need a Kaggle session with two T4 GPUs to rerun.
+3. Run the notebooks in order: `01_eda`, `02_baselines`, `03a_bert_finetune`, `04a_tabpfn`, `05a_qwen_lora`, `06a_sequence_model`, then `model_comparison` and `evaluation_checks`. Notebooks ending in `_kaggle` record the exact runs on Kaggle GPUs and need a Kaggle session with two T4 GPUs to rerun.
 4. Every run is logged to MLflow in `mlflow.db`; browse them with `uv run mlflow ui --backend-store-uri sqlite:///mlflow.db`.
 5. Run the tests with `uv run pytest`. Saved models and scores live in `models/`, which is not committed, so reproducing the numbers means rerunning the notebooks.
 
