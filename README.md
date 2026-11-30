@@ -22,8 +22,13 @@ The model is a small transformer, trained from scratch, that reads each transfer
 | Model | Test PR-AUC | Recall at 0.1% FPR | Recall at 1% FPR |
 |---|---|---|---|
 | **Sequence transformer (chosen on validation)** | **0.339** | **45.6%** | **78.6%** |
+| TabPFN-3.5-Fast, a tabular foundation model | 0.215 | 26.8% | 57.9% |
+| Qwen3-0.6B fine-tuned with LoRA on rows written as text | 0.174 | 21.2% | 47.8% |
+| ModernBERT fine-tuned on rows written as text | 0.145 | 19.8% | 54.6% |
 | LightGBM on the same 22 features | 0.131 | 18.6% | 51.6% |
 | DistilBERT fine-tuned on rows written as text | 0.056 | 9.3% | 34.6% |
+
+The model was chosen on validation before any test score existed; the other five are shown for reference.
 
 Known limits, also shown in the demo's model card:
 

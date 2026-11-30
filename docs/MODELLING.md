@@ -2,7 +2,7 @@
 
 ## Summary
 
-BankGuard's laundering classifier is a sequence transformer: a small transformer, trained from scratch, that reads each transaction together with the most recent transactions of its sender and receiver. Trained on synthetic bank transactions from 1 to 6 September and chosen on validation days 7 and 8 September, it reaches a test PR-AUC of 0.339 on 9 and 10 September (862,792 transactions, 956 of them laundering), catching 45.6% of laundering at a 0.1% false positive rate and 78.6% at 1%. Gradient boosting on the same 22 engineered features reaches 0.131 on the same test days. Eight model families were compared under rules fixed before their results, from one-line rules to fine-tuned language models and a tabular foundation model, and the sequence model led on every metric. Two limits stand out: laundering sent by hub accounts, about 12% of laundering, is missed by every model, and on 9 September a wave of extra, occasionally active accounts sharply reduces precision for all models.
+BankGuard's laundering classifier is a sequence transformer: a small transformer, trained from scratch, that reads each transaction together with the most recent transactions of its sender and receiver. Trained on synthetic bank transactions from 1 to 6 September and chosen on validation days 7 and 8 September, it reaches a test PR-AUC of 0.339 on 9 and 10 September (862,792 transactions, 956 of them laundering), catching 45.6% of laundering at a 0.1% false positive rate and 78.6% at 1%. On the same test days the next best model, TabPFN-3.5-Fast, reaches 0.215, and gradient boosting on the same 22 engineered features 0.131. Eight model families were compared under rules fixed before their results, from one-line rules to fine-tuned language models and a tabular foundation model, and the sequence model led on every metric. Two limits stand out: laundering sent by hub accounts, about 12% of laundering, is missed by every model, and on 9 September a wave of extra, occasionally active accounts sharply reduces precision for all models.
 
 ## Problem and data
 
@@ -121,26 +121,39 @@ Validation was used for early stopping, for choosing between the two ModernBERT 
 
 ## Test results
 
-The test days, 9 and 10 September, hold 862,792 transactions, 956 of them laundering. The sequence transformer's score is the headline result; the other models are reported for reference only and could not change the choice. Test scores for TabPFN-3.5-Fast, ModernBERT and Qwen are to be added.
+The test days, 9 and 10 September, hold 862,792 transactions, 956 of them laundering. The sequence transformer's score is the headline result; the other models are reported for reference only and could not change the choice. TabPFN-3.5-Fast, ModernBERT after four epochs and Qwen were scored on Kaggle after the headline result, each first checked against its saved validation scores; ModernBERT after two epochs has no test score, since validation chose the four-epoch run.
 
-| Model | Validation PR-AUC | Test PR-AUC | Test recall at 0.1% FPR | Test recall at 1% FPR |
-|---|---|---|---|---|
-| **Sequence transformer, average of 3 seeds (chosen)** | 0.486 | **0.339** | **0.456** | **0.786** |
-| LightGBM | 0.341 | 0.131 | 0.186 | 0.516 |
-| DistilBERT | 0.228 | 0.056 | 0.093 | 0.346 |
+| Model | Validation PR-AUC | Test PR-AUC | Drop | Test recall at 0.1% FPR | Test recall at 1% FPR |
+|---|---|---|---|---|---|
+| **Sequence transformer, average of 3 seeds (chosen)** | 0.486 | **0.339** | 30% | **0.456** | **0.786** |
+| TabPFN-3.5-Fast | 0.398 | 0.215 | 46% | 0.268 | 0.579 |
+| Qwen3-0.6B with LoRA | 0.306 | 0.174 | 43% | 0.212 | 0.478 |
+| ModernBERT, 4 epochs | 0.353 | 0.145 | 59% | 0.198 | 0.546 |
+| LightGBM | 0.341 | 0.131 | 62% | 0.186 | 0.516 |
+| DistilBERT | 0.228 | 0.056 | 75% | 0.093 | 0.346 |
 
-By group at a 1% false positive rate, the sequence transformer catches 96.4% of patterned laundering (585 transactions) and 71.6% of unpatterned laundering from quiet senders (261), against 67.0% and 38.7% for LightGBM. As on validation, none of the 110 laundering transactions from hub senders is caught by any model.
+The top of the ranking holds, and the sequence transformer's lead widens: from 1.2 times TabPFN's PR-AUC on validation to 1.6 times on test, and from 1.4 to 2.6 times LightGBM's. Below the top two the order changes. Qwen, fifth of these six on validation, is third on test PR-AUC and on recall at a 0.1% false positive rate, though at 1% it catches less than ModernBERT and LightGBM (47.8% against 54.6% and 51.6%).
 
-The ranking holds and the sequence transformer's lead widens, from 1.4 times LightGBM's PR-AUC on validation to 2.6 times on test. But every model scores far lower on test than on validation, and unevenly: the sequence transformer by 30%, LightGBM by 62% and DistilBERT by 75%. A drop of this size points to a difference in the data rather than optimism from model selection, and the scores by day locate it:
+Recall at a 1% false positive rate on test, by group:
 
-| Day | Split | Transactions | Laundering share | Sequence | LightGBM | DistilBERT |
-|---|---|---|---|---|---|---|
-| 7 Sep | validation | 482,751 | 0.103% | 0.494 | 0.354 | 0.247 |
-| 8 Sep | validation | 482,773 | 0.112% | 0.478 | 0.330 | 0.211 |
-| 9 Sep | test | 654,467 | 0.079% | 0.262 | 0.071 | 0.037 |
-| 10 Sep | test | 208,325 | 0.212% | 0.477 | 0.389 | 0.203 |
+| Group | Laundering | LightGBM | DistilBERT | ModernBERT, 4 ep. | Qwen | TabPFN | Sequence |
+|---|---|---|---|---|---|---|---|
+| In a listed pattern | 585 | 0.670 | 0.451 | 0.684 | 0.624 | 0.749 | **0.964** |
+| Unpatterned, quiet sender | 261 | 0.387 | 0.257 | 0.467 | 0.352 | 0.441 | **0.716** |
+| Unpatterned, hub sender | 110 | 0.000 | 0.000 | 0.000 | 0.000 | 0.009 | 0.000 |
 
-On 10 September every model scores about as on validation; the drop is confined to 9 September. That day holds about 36% more normal transactions than any validation day, spread evenly across every hour, from 205,570 distinct senders against about 120,450 on a normal day, while the payment format mix and the share of self transfers barely change. A lower laundering share alone would lower PR-AUC by about a quarter, not fivefold as for LightGBM, so the extra transactions must be normal ones that the models score as suspicious: a wave of occasionally active accounts, whose short histories and new counterparties resemble laundering behaviour. 10 September, with fewer transactions and senders and a higher laundering share, matches the thinning of the data before the 11 to 18 September tail.
+The sequence transformer's lead by group is far wider than on validation: it catches 96.4% of patterned laundering against 74.9% for the next model, TabPFN, and 71.6% of quiet sender laundering against 46.7% for ModernBERT, gaps of 22 and 25 points against 4 and 6 on validation. As on validation, hub sent laundering goes undetected; one of the 110 transactions is caught, by TabPFN.
+
+Every model scores far lower on test than on validation, and unevenly, from 30% for the sequence transformer to 75% for DistilBERT. A drop of this size points to a difference in the data rather than optimism from model selection, and the scores by day locate it:
+
+| Day | Split | Transactions | Laundering share | Sequence | TabPFN | Qwen | ModernBERT, 4 ep. | LightGBM | DistilBERT |
+|---|---|---|---|---|---|---|---|---|---|
+| 7 Sep | validation | 482,751 | 0.103% | 0.494 | 0.416 | 0.309 | 0.372 | 0.354 | 0.247 |
+| 8 Sep | validation | 482,773 | 0.112% | 0.478 | 0.385 | 0.304 | 0.337 | 0.330 | 0.211 |
+| 9 Sep | test | 654,467 | 0.079% | 0.262 | 0.156 | 0.123 | 0.088 | 0.071 | 0.037 |
+| 10 Sep | test | 208,325 | 0.212% | 0.477 | 0.441 | 0.330 | 0.385 | 0.389 | 0.203 |
+
+On 10 September every model scores about as on validation; the drop is confined to 9 September, where the sequence transformer keeps 54% of its validation PR-AUC, Qwen and TabPFN about 40%, ModernBERT 25%, LightGBM 21% and DistilBERT 16%. Qwen's rise above ModernBERT and LightGBM on test comes from this day; on 10 September it stays below both. 9 September holds about 36% more normal transactions than any validation day, spread evenly across every hour, from 205,570 distinct senders against about 120,450 on a normal day, while the payment format mix and the share of self transfers barely change (`evaluation_checks.ipynb`). A lower laundering share alone would lower PR-AUC by about a quarter, not fivefold as for LightGBM, so the extra transactions must be normal ones that the models score as suspicious: a wave of occasionally active accounts, whose short histories and new counterparties resemble laundering behaviour. 10 September, with fewer transactions and senders and a higher laundering share, matches the thinning of the data before the 11 to 18 September tail.
 
 This is a shift in the data at the end of the simulation, not a failure to generalise to later days, and the sequence transformer, which reads each account's actual history instead of trailing counts, degrades least: on 9 September it keeps 3.7 times LightGBM's PR-AUC. It is also the kind of drift a deployed model must be watched for, so the planned drift check monitors the number of active accounts and the distribution of scores, not only feature averages.
 
@@ -160,7 +173,7 @@ This is a shift in the data at the end of the simulation, not a failure to gener
 - **Training data.** Use the first days of data as history only, and train the sequence transformer on more normal rows; LightGBM gains clearly from its full 3.25 million rows.
 - **Serving.** The live demo serves the sequence transformer on a CPU from a bundle of saved histories; a real deployment would need a store of each account's recent transactions at scoring time.
 - **Monitoring.** Track the number of active accounts, the score distribution and the daily alert volume, so that a shift like the one on the test days is caught as it happens.
-- **Stretch goals.** TabPFN-2, the version licensed for commercial use, and test scores for the remaining models.
+- **Stretch goals.** TabPFN-2, the version licensed for commercial use.
 
 ## How to reproduce
 
