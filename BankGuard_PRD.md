@@ -65,8 +65,17 @@ The multi-agent system is the core of the project. It takes about 30% of the eff
 - Only two nodes are LLM agents. Parsing and scoring do not need an LLM, and using one there would add cost and nondeterminism for no gain.
 - The supervisor routes on explicit conditions (score, evidence status, loop count). An LLM router would add nothing to a flow this structured.
 - Real autonomy sits in the investigation agent, which decides which tools to call and when it has enough evidence.
-- Semantic Kernel provides the memory abstraction and the shared tool plugins. LangGraph owns control flow.
-- The modelling results shape the agent design. About 13% of laundering in validation is sent by hub accounts and no model tried so far ranks it (section 5). How such cases reach investigation, for example through rules or sampling, is an open design question for this stage.
+- LangGraph owns control flow, state and persistence; tools are plain LangChain tool functions. Semantic Kernel, planned earlier for memory and tool plugins, was dropped on 9 Dec 2026: Microsoft now develops Agent Framework as its successor and keeps Semantic Kernel in maintenance mode, and a second framework beside LangGraph would duplicate its job.
+- Laundering the classifier cannot see, such as hub sent laundering (about 12% of laundering, missed by every model in section 5), reaches investigation through QA sampling: a small random share of unflagged transfers, for example 1%, is investigated and labelled as a sample, as banks do with below-the-line testing. This is a control for a measured blind spot, not a fix.
+
+**Step 7 design, decided 9 Dec 2026 before any agent code:**
+1. **Graph:** ingest, then score, then the supervisor. Unflagged transfers that are not sampled close without an LLM call. Flagged transfers and QA samples go to the investigation agent, which the supervisor sends back for more evidence at most twice. The summary agent then drafts the report from case facts only, a deterministic guardrail check compares every amount and account in it with the facts, and the graph pauses for the analyst's decision (`interrupt`), which is recorded when it resumes.
+2. **State:** one typed case record: the transfer, its score and alert, the evidence gathered with the tool calls that produced it, the loop count, the draft report, the guardrail result and the analyst's decision.
+3. **Tools:** account history (an account's recent transfers from the demo bundle), model explanation (the past transfers that raised or lowered the score, by the occlusion method already served), watchlist lookup (a small synthetic watchlist sampled from the accounts file and labelled synthetic) and, once a library of closed cases exists, similar past cases from vector memory.
+4. **Limits:** at most two investigation loops and a fixed number of tool calls per case, so cost and latency per case have a ceiling.
+5. **LLM:** a Bedrock Haiku class model for development and the demo, so both behave the same; tests use a scripted fake model, so CI costs nothing and gives the same result every run. Ollama is optional. At about $1 and $5 per million input and output tokens (Claude Haiku 4.5 on Bedrock), a case of about five calls costs about one cent; the exact model and price are confirmed on the Bedrock pricing page when it is wired up.
+6. **Persistence:** a checkpointer saves the case after every step, so a case can wait for the analyst and resume, and every step is kept for audit: SQLite during development, Postgres with the rest of the stack.
+7. **Data:** the agents run on the demo bundle (4,256 test transfers with their account histories), the same cases as the live page, so the replay mode in step 9 reuses them. The queue in the functional scope arrives with the replay script in step 9.
 
 **Capabilities demonstrated:** conditional routing, tool use, a bounded loop, vector memory, checkpointing, and a human interrupt with resume.
 
@@ -144,8 +153,7 @@ About 30% of the effort. This is the main evidence for data scientist and ML eng
 3. **Simulator specific signals are strong** (payment format, the pair count, bank country). They are ablated, and the commercial path in section 16 depends on knowing which parts of the method would transfer.
 4. **The test days contain a shift.** 9 Sep has about 36% more transactions than any validation day, from about 70% more distinct senders, and every model's precision collapses on it, while 10 Sep scores as on validation. Drift of this kind is what the drift check in step 9 must detect, so it monitors the number of active accounts and the score distribution, not only feature averages.
 
-**Still to do in the modelling track:**
-1. A targeted experiment on hub sent laundering **[confirm whether still planned]**.
+**Modelling track status:** complete for Phase 1 (9 Dec 2026). Hub sent laundering is left to the Phase 2 graph neural network (section 13), since seven different models, one of them reading each account's history, all miss it.
 
 **Supporting data built for the agents:** a small synthetic watchlist of sanctioned or high risk banks and entities, sampled from the accounts file and documented as synthetic. The dataset has no sanctions information of its own.
 
@@ -202,7 +210,7 @@ Part of the 30% multi-agent effort. This is the main evidence for AI engineer ro
 | LangGraph orchestration | Conditional routing, loop, checkpoints, human interrupt | Core |
 | LLM agents with tool use | Investigation agent chooses tools and decides when evidence is sufficient | Core |
 | Agent evaluation | Labelled case set, faithfulness checks, regression suite in CI | Core |
-| Semantic Kernel | Vector memory and shared tool plugins | Core |
+| Vector memory | Similar past cases for the investigation agent, behind a small interface | Core |
 | AWS Bedrock | LLM for the two agents | On demand |
 | FastAPI | Analyst API with approve and reject endpoints | Core |
 | React | Transaction scoring page from step 5, grown into the case review dashboard | Core (focused, not a full admin app; decided 21 Nov 2026) |
@@ -233,7 +241,7 @@ Part of the 30% multi-agent effort. This is the main evidence for AI engineer ro
 | Compute | Local Kubernetes (kind) | EKS |
 | Agents and API | LangGraph and FastAPI in the cluster | Same images on EKS |
 | Classifier serving | Model served in a pod | SageMaker Serverless Inference |
-| LLM | Bedrock (Haiku class model), Ollama for development | None |
+| LLM | Bedrock (Haiku class model) for development and the demo; a scripted fake model in tests | None |
 | Transaction store and vector memory | Postgres with pgvector in the cluster | Aurora, OpenSearch |
 | Case store | DynamoDB | None needed |
 | Auth and secrets | Cognito, SSM Parameter Store | Secrets Manager |
@@ -290,17 +298,17 @@ There is no hard spending cap on a Paid plan, so the budget alerts and the teard
 
 ## 12. Build order and status
 
-Revised on 16 Nov 2026, status updated 1 Dec 2026. A first end to end version (the scoring service and page, without agents) and its deployment pipeline come before the multi-agent system, so a live link exists early and every later change ships through the same pipeline.
+Revised on 16 Nov 2026, status updated 9 Dec 2026. A first end to end version (the scoring service and page, without agents) and its deployment pipeline come before the multi-agent system, so a live link exists early and every later change ships through the same pipeline.
 
 | Step | Deliverable | Status |
 |---|---|---|
-| 1 | Baselines notebook: EDA, split, features, baseline ladder, ablations, error analysis | Done, closing summary included. Targeted hub sender experiment moved to step 4 **[confirm]** |
+| 1 | Baselines notebook: EDA, split, features, baseline ladder, ablations, error analysis | Done, closing summary included. The targeted hub sender experiment moved to Phase 2 (decided 9 Dec 2026) |
 | 2 | Packaging: notebook code moved into `src/bankguard/`, with tests and MLflow tracking | Done. Data, features, evaluate, model, train and text modules, pytest suite, ruff, MLflow. Installable from GitHub, which the Kaggle notebooks use |
 | 3 | Continuous integration: GitHub Actions runs the tests on every push | Done. Lint (ruff) then pytest on every push to main and on pull requests |
-| 4 | Alternative models in their own notebooks, model selection, one final test set score, `docs/MODELLING.md` | In progress. DistilBERT, ModernBERT (2 and 4 epochs), TabPFN-3.5-Fast and the sequence model (main run) done. Qwen3-0.6B LoRA and the sequence model's time shift check done; TabPFN-2 moved to stretch goals. Combination test done (it scored below the sequence model), the sequence model chosen, and its test score measured, with LightGBM and DistilBERT for reference. `docs/MODELLING.md` written. Test scores for TabPFN-3.5-Fast, ModernBERT (4 epochs) and Qwen added for reference (30 Nov 2026), and the comparison notebook split into `model_comparison.ipynb` and `evaluation_checks.ipynb`. Remaining: the hub sender experiment moved here from step 1 **[confirm]** |
+| 4 | Alternative models in their own notebooks, model selection, one final test set score, `docs/MODELLING.md` | Done (9 Dec 2026). DistilBERT, ModernBERT (2 and 4 epochs), TabPFN-3.5-Fast and the sequence model (main run) done. Qwen3-0.6B LoRA and the sequence model's time shift check done; TabPFN-2 moved to stretch goals. Combination test done (it scored below the sequence model), the sequence model chosen, and its test score measured, with LightGBM and DistilBERT for reference. `docs/MODELLING.md` written. Test scores for TabPFN-3.5-Fast, ModernBERT (4 epochs) and Qwen added for reference (30 Nov 2026), and the comparison notebook split into `model_comparison.ipynb` and `evaluation_checks.ipynb`. The hub sender experiment moved to Phase 2, where a graph neural network over the transaction network is the planned answer (decided 9 Dec 2026) |
 | 5 | First end to end version: saved model behind a FastAPI service, a React page, a container. The page lists demo transactions with filters, shows a chosen transaction's score and the past transfers behind it, has a what-if mode (change a real transfer's amount, or remove past transfers from its history, and score it again; time edits are left out because moving a transfer changes its history and trailing counts, which the bundle cannot recompute honestly), and has a model card (metrics and known blind spots) | Done. The served model reproduces the evaluated scores, in the container too; the API and page are tested |
 | 6 | Continuous deployment: GitHub Actions builds and deploys the container. First live link | Done (29 Nov 2026). Live at https://sap6011.github.io/bank-guard/, with the API on Cloud Run. Every push to main that passes the Python and front end checks is deployed: model files from the `model-v1` release checked against their hashes, keyless sign-in through Workload Identity Federation, the API running as a service account with no permissions |
-| 7 | Multi-agent system: LangGraph graph, tools, two agents, loop, human interrupt | Not started |
+| 7 | Multi-agent system: LangGraph graph, tools, two agents, loop, human interrupt | In progress. Design decided 9 Dec 2026 (section 4) |
 | 8 | Agent evaluation harness and labelled case set, with a subset in CI, `docs/AGENT_EVAL.md` | Not started |
 | 9 | Polish: replay mode, dashboard, scenario builder if its feasibility test passes, drift check, README, demo video, v3 architecture diagram, AWS resources torn down | Not started |
 
@@ -327,7 +335,7 @@ Not in scope now. Listed so the Phase 1 boundaries read as deliberate.
 1. Queue based ingestion, so new consumers can be added without changing upstream code.
 2. The classifier sits behind one scoring interface that can hold several scorers, so models can be swapped or added (including the FRAML fraud scorer).
 3. The graph is independent of the storage layer.
-4. Tools are Semantic Kernel plugins, so new ones can be added without rewriting agents.
+4. Tools are plain LangChain tool functions, so new ones can be added without rewriting agents.
 5. Kubernetes manifests work on both kind and EKS.
 
 ## 14. Risks
@@ -337,7 +345,7 @@ Not in scope now. Listed so the Phase 1 boundaries read as deliberate.
 | Unexpected AWS charge | Low | High | $10 budget with alerts, same day teardown, hard date of 20 May 2027 |
 | Simulator specific signals inflate scores (payment format, pair count, bank country, date) | High | Medium | Each is ablated and results are given as a ladder; split within 1 to 10 Sep; raw date never used as a feature |
 | Public demo runs up LLM cost | Medium | High | Replay mode by default, a daily cap on live runs, and the $10 budget alert |
-| Hub sent laundering stays undetected | High | Medium | Every model so far misses it, including the sequence model. One targeted experiment on new hub sender information; if it fails, the recall ceiling of about 87% is stated plainly |
+| Hub sent laundering stays undetected | High | Medium | Every model tried misses it (0 to 3% recall), including the sequence model. The recall ceiling of about 87% is stated plainly in `docs/MODELLING.md` and the demo's model card, and a graph neural network over the transaction network is planned for Phase 2 |
 | Scores are modest on a hard dataset | Medium | Low | Expected. Compare with the dataset paper and lead with error analysis by typology |
 | Graph derived features leak future information | Medium | High | Compute them only from transactions earlier than the row being scored; add a test for it |
 | Best model cannot be served (licence or GPU need, as with TabPFN-3.5) | Medium | Low | Report it as the research benchmark, serve a model with usable weights in the demo, and explain the choice in `docs/MODELLING.md` |
@@ -353,9 +361,8 @@ Not in scope now. Listed so the Phase 1 boundaries read as deliberate.
 ## 15. Items to confirm
 
 1. The remaining time budget, now that the modelling track has run longer than planned.
-2. Whether the targeted hub sender experiment is still planned, and where it lives.
-3. The daily cap on live agent runs in the public demo.
-4. Whether SageMaker Serverless Inference should be switched on for the demo recording, to show SageMaker serving as well as training.
+2. The daily cap on live agent runs in the public demo.
+3. Whether SageMaker Serverless Inference should be switched on for the demo recording, to show SageMaker serving as well as training.
 
 ## 16. Possible commercial path
 
